@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -49,6 +50,56 @@ func TestImportArchiveAPIErrors(t *testing.T) {
 	archive = importArchiveZip(t, version+strings.Repeat(" ", 4097-len(version)))
 	resp = th.Client.ImportArchive(model.GlobalTeamID, bytes.NewReader(archive))
 	th.CheckRequestEntityTooLarge(resp)
+}
+
+func TestImportArchiveLateOversizedAttachment(t *testing.T) {
+	th := SetupTestHelper(t).InitBasic()
+	defer th.TearDown()
+
+	const limit = 8192
+	config := *th.Server.App().GetConfig()
+	config.MaxFileSize = limit
+	th.Server.App().SetConfig(&config)
+
+	archive := func(size int) []byte {
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		add := func(name, data string) {
+			w, err := zw.Create(name)
+			require.NoError(t, err)
+			_, err = w.Write([]byte(data))
+			require.NoError(t, err)
+		}
+		add("version.json", `{"version":2}`)
+		add("board/board.jsonl", `{"type":"board","data":{"id":"board","title":"Files","type":"O"}}
+{"type":"block","data":{"id":"card","type":"card","boardId":"board","parentId":"board","title":"Test card"}}
+{"type":"block","data":{"id":"first","type":"attachment","boardId":"board","parentId":"card","fields":{"fileId":"small.pdf"}}}
+{"type":"block","data":{"id":"last","type":"attachment","boardId":"board","parentId":"card","fields":{"fileId":"large.pdf"}}}
+`)
+		add("board/small.pdf", "small")
+		add("board/large.pdf", strings.Repeat("x", size))
+		require.NoError(t, zw.Close())
+		require.Less(t, buf.Len(), limit)
+		return buf.Bytes()
+	}
+	boards := func() []*model.Board {
+		result, err := th.Server.App().GetBoardsForUserAndTeam(th.GetUser1().ID, model.GlobalTeamID, true)
+		require.NoError(t, err)
+		return result
+	}
+	files := func() []string {
+		result, err := filepath.Glob(filepath.Join(config.FilesPath, utils.GetBaseFilePath(), "*"))
+		require.NoError(t, err)
+		return result
+	}
+	beforeBoards, beforeFiles := boards(), files()
+	th.CheckRequestEntityTooLarge(th.Client.ImportArchive(model.GlobalTeamID, bytes.NewReader(archive(limit+1))))
+	require.Equal(t, beforeFiles, files())
+	require.Equal(t, beforeBoards, boards())
+
+	th.CheckOK(th.Client.ImportArchive(model.GlobalTeamID, bytes.NewReader(archive(limit))))
+	require.Len(t, boards(), len(beforeBoards)+1)
+	require.Len(t, files(), len(beforeFiles)+2)
 }
 
 func TestExportBoard(t *testing.T) {

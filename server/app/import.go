@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -40,6 +41,16 @@ func (a *App) ImportArchive(r io.Reader, opt model.ImportArchiveOptions) error {
 }
 
 func (a *App) importArchive(r io.Reader, opt model.ImportArchiveOptions, maxEntry int64) error {
+	replay, seekable := r.(io.ReadSeeker)
+	var start int64
+	if seekable {
+		var err error
+		start, err = replay.Seek(0, io.SeekCurrent)
+		if err != nil {
+			return err
+		}
+	}
+
 	// peek at the first bytes to see if this is a legacy archive format
 	br := bufio.NewReader(r)
 	peek, err := br.Peek(len(legacyFileBegin))
@@ -50,7 +61,26 @@ func (a *App) importArchive(r io.Reader, opt model.ImportArchiveOptions, maxEntr
 		return errImport
 	}
 
-	zr := zipstream.NewReader(br)
+	// Boards are committed before their attachments. Check every entry before
+	// the first write, rewinding multipart uploads rather than copying them.
+	var input io.Reader = br
+	if !seekable {
+		tmp, err := os.CreateTemp("", "focalboard-import-*")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(tmp.Name())
+		defer tmp.Close()
+		input = io.TeeReader(br, tmp)
+		replay = tmp
+	}
+	if err := validateArchiveEntrySizes(input, maxEntry); err != nil {
+		return err
+	}
+	if _, err := replay.Seek(start, io.SeekStart); err != nil {
+		return err
+	}
+	zr := zipstream.NewReader(replay)
 
 	boardMap := make(map[string]*model.Board) // maps old board ids to new
 	fileMap := make(map[string]string)        // maps old fileIds to new
@@ -497,6 +527,22 @@ func parseVersionFile(r io.Reader, maxSize int64) (int, error) {
 		return 0, fmt.Errorf("cannot parse version.json: %w", err)
 	}
 	return header.Version, nil
+}
+
+func validateArchiveEntrySizes(r io.Reader, limit int64) error {
+	zr := zipstream.NewReader(r)
+	for {
+		hdr, err := zr.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := discardLimited(zr, limit); err != nil {
+			return fmt.Errorf("cannot validate archive entry %s: %w", hdr.Name, err)
+		}
+	}
 }
 
 func discardLimited(r io.Reader, limit int64) error {
