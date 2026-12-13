@@ -18,12 +18,13 @@ type Store interface {
 }
 
 type Input struct {
-	Name    string   `json:"name"`
-	URL     string   `json:"url"`
-	Format  string   `json:"format"`
-	Events  []string `json:"events"`
-	Enabled bool     `json:"enabled"`
-	Secret  *string  `json:"secret"`
+	Revision int64    `json:"revision"`
+	Name     string   `json:"name"`
+	URL      string   `json:"url"`
+	Format   string   `json:"format"`
+	Events   []string `json:"events"`
+	Enabled  bool     `json:"enabled"`
+	Secret   *string  `json:"secret"`
 }
 
 type Summary struct {
@@ -70,7 +71,8 @@ func (c *Client) Save(boardID, id string, input Input) error {
 	if err != nil {
 		return err
 	}
-	hook := model.BoardWebhook{Name: strings.TrimSpace(input.Name), Format: input.Format, Enabled: input.Enabled, Events: input.Events}
+	hook := model.BoardWebhook{Name: strings.TrimSpace(input.Name), Format: input.Format, Enabled: input.Enabled, Events: input.Events, URL: strings.TrimSpace(input.URL)}
+	destination := hook.URL
 	if id == "" {
 		if len(hooks) >= model.MaxBoardWebhooks {
 			return model.NewErrBadRequest("maximum 10 webhooks per board")
@@ -81,15 +83,18 @@ func (c *Client) Save(boardID, id string, input Input) error {
 		if i < 0 {
 			return model.NewErrNotFound("webhook")
 		}
-		hook.ID, hook.URL, hook.Secret = id, hooks[i].URL, hooks[i].Secret
-	}
-	if input.URL != "" {
-		hook.URL = strings.TrimSpace(input.URL)
+		hook.ID, hook.Revision = id, input.Revision
+		if hook.Revision != hooks[i].Revision {
+			return model.ErrBoardWebhookConflict
+		}
+		if hook.URL == "" {
+			destination = hooks[i].URL
+		}
 	}
 	if input.Secret != nil {
 		hook.Secret = *input.Secret
 	}
-	if hook.Name == "" || len(hook.Name) > 100 || !c.allowed(hook.URL) ||
+	if hook.Name == "" || len(hook.Name) > 100 || !c.allowed(destination) ||
 		(hook.Format != "json" && hook.Format != "chat") || len(hook.Events) == 0 ||
 		(hook.Secret != "" && (len(hook.Secret) < 16 || len(hook.Secret) > 256)) {
 		return model.NewErrBadRequest("invalid webhook configuration or destination not allowed")

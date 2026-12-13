@@ -1607,11 +1607,12 @@ func (mr *MockStoreMockRecorder) Shutdown() *gomock.Call {
 }
 
 // UndeleteBlock mocks base method.
-func (m *MockStore) UndeleteBlock(arg0, arg1 string) error {
+func (m *MockStore) UndeleteBlock(arg0, arg1 string) (bool, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "UndeleteBlock", arg0, arg1)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // UndeleteBlock indicates an expected call of UndeleteBlock.

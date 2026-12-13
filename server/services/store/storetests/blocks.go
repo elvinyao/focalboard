@@ -705,8 +705,9 @@ func testUndeleteBlock(t *testing.T, store store.Store) {
 		require.Nil(t, block)
 
 		time.Sleep(1 * time.Millisecond)
-		err = store.UndeleteBlock("block1", userID)
+		restored, err := store.UndeleteBlock("block1", userID)
 		require.NoError(t, err)
+		require.True(t, restored)
 
 		block, err = store.GetBlock("block1")
 		require.NoError(t, err)
@@ -726,8 +727,9 @@ func testUndeleteBlock(t *testing.T, store store.Store) {
 
 		// Wait for not colliding the ID+insert_at key
 		time.Sleep(1 * time.Millisecond)
-		err = store.UndeleteBlock("block1", userID)
+		restored, err := store.UndeleteBlock("block1", userID)
 		require.NoError(t, err)
+		require.True(t, restored)
 
 		block, err = store.GetBlock("block1")
 		require.NoError(t, err)
@@ -735,8 +737,9 @@ func testUndeleteBlock(t *testing.T, store store.Store) {
 
 		// Wait for not colliding the ID+insert_at key
 		time.Sleep(1 * time.Millisecond)
-		err = store.UndeleteBlock("block1", userID)
+		restored, err = store.UndeleteBlock("block1", userID)
 		require.NoError(t, err)
+		require.False(t, restored)
 
 		block, err = store.GetBlock("block1")
 		require.NoError(t, err)
@@ -746,8 +749,9 @@ func testUndeleteBlock(t *testing.T, store store.Store) {
 	t.Run("from not existing id", func(t *testing.T) {
 		// Wait for not colliding the ID+insert_at key
 		time.Sleep(1 * time.Millisecond)
-		err := store.UndeleteBlock("not-exists", userID)
+		restored, err := store.UndeleteBlock("not-exists", userID)
 		require.NoError(t, err)
+		require.False(t, restored)
 
 		block, err := store.GetBlock("not-exists")
 		var nf *model.ErrNotFound
@@ -1145,7 +1149,7 @@ func testGetBlockMetadata(t *testing.T, store store.Store) {
 	t.Run("get full block history after undelete", func(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 		// this will undelete `block1` and its children
-		err = store.UndeleteBlock(blocksToInsert[0].ID, testUserID)
+		_, err = store.UndeleteBlock(blocksToInsert[0].ID, testUserID)
 		require.NoError(t, err)
 
 		opts := model.QueryBlockHistoryOptions{
@@ -1207,7 +1211,7 @@ func testUndeleteBlockChildren(t *testing.T, store store.Store) {
 		assert.Len(t, blocks, len(blocksKeep))
 
 		// undelete the card
-		err = store.UndeleteBlock(cardDelete.ID, testUserID)
+		_, err = store.UndeleteBlock(cardDelete.ID, testUserID)
 		require.NoError(t, err)
 
 		// ensure the card was restored

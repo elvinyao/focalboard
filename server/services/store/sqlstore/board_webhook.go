@@ -38,9 +38,32 @@ func (s *SQLStore) SaveBoardWebhook(boardID string, hook model.BoardWebhook, cre
 	}
 	table := s.tablePrefix + "board_webhooks"
 	if !create {
+		if hook.URL == "" {
+			delete(values, "endpoint")
+		}
+		if hook.Secret == "" {
+			delete(values, "signing_secret")
+		}
 		values["revision"] = sq.Expr("revision + 1")
-		_, err := s.getQueryBuilder(s.db).Update(table).SetMap(values).Where(sq.Eq{"board_id": boardID, "id": hook.ID}).Exec()
-		return err
+		q := s.getQueryBuilder(s.db)
+		key := sq.Eq{"board_id": boardID, "id": hook.ID}
+		result, err := q.Update(table).SetMap(values).Where(key).Where(sq.Eq{"revision": hook.Revision}).Exec()
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		if err != nil || n != 0 {
+			return err
+		}
+		var revision int64
+		err = q.Select("revision").From(table).Where(key).QueryRow().Scan(&revision)
+		if errors.Is(err, sql.ErrNoRows) {
+			return model.NewErrNotFound("webhook")
+		}
+		if err != nil {
+			return err
+		}
+		return model.ErrBoardWebhookConflict
 	}
 
 	tx, err := s.db.Begin()

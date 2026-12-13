@@ -4,14 +4,14 @@ import React from 'react'
 import {fireEvent, render, screen, waitFor} from '@testing-library/react'
 import '@testing-library/jest-dom'
 
-import client, {BoardWebhook} from '../octoClient'
+import client, {BoardWebhook, WebhookEditConflict} from '../octoClient'
 import {TestBlockFactory} from '../test/testBlockFactory'
 import {wrapIntl} from '../testUtils'
 
 import BoardWebhooks from './boardWebhooks'
 
 const board = TestBlockFactory.createBoard()
-const hook: BoardWebhook = {id: 'one', name: 'Alerts', host: 'chat.example.org', events: ['card.created'], format: 'chat', signed: true, enabled: true}
+const hook: BoardWebhook = {id: 'one', revision: 3, name: 'Alerts', host: 'chat.example.org', events: ['card.created'], format: 'chat', signed: true, enabled: true}
 
 afterEach(() => jest.restoreAllMocks())
 
@@ -54,7 +54,7 @@ test('tests, edits and deletes only the selected hook without exposing the URL o
     fireEvent.click(screen.getByText('Save'))
     await screen.findByText('Edit')
     expect(request).toHaveBeenCalledWith(board.id, 'PUT', '/one', {
-        name: 'Alerts', url: '', format: 'json', enabled: false, events: ['card.created'],
+        name: 'Alerts', revision: 3, url: '', format: 'json', enabled: false, events: ['card.created'],
     })
     fireEvent.click(screen.getByText('Delete'))
     expect(screen.getByText('Delete this webhook?')).toBeVisible()
@@ -62,4 +62,17 @@ test('tests, edits and deletes only the selected hook without exposing the URL o
     fireEvent.click(screen.getByText('Delete'))
     await waitFor(() => expect(screen.queryByText('Alerts')).toBeNull())
     expect(request).toHaveBeenCalledWith(board.id, 'DELETE', '/one')
+})
+
+test('refreshes a stale edit without silently retrying it', async () => {
+    const request = jest.spyOn(client, 'boardWebhooks').
+        mockResolvedValueOnce([hook]).
+        mockRejectedValueOnce(new WebhookEditConflict()).
+        mockResolvedValueOnce([{...hook, name: 'New destination', revision: 4}])
+    renderSettings()
+    fireEvent.click(await screen.findByText('Edit'))
+    fireEvent.click(screen.getByText('Save'))
+    expect(await screen.findByText('New destination')).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveTextContent('Your changes were not saved')
+    expect(request).toHaveBeenCalledTimes(3)
 })

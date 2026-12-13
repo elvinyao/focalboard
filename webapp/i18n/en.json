@@ -350,6 +350,7 @@
   "Webhooks.cancel": "Cancel",
   "Webhooks.chat": "Mattermost / Slack message",
   "Webhooks.comment": "New comment",
+  "Webhooks.conflict": "This webhook was changed or deleted. Your changes were not saved. Check the updated list.",
   "Webhooks.confirm": "Delete this webhook?",
   "Webhooks.created": "Card created",
   "Webhooks.delete": "Delete",

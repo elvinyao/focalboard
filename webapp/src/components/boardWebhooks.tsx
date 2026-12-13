@@ -4,7 +4,7 @@ import React, {useEffect, useState} from 'react'
 import {useIntl} from 'react-intl'
 
 import {Board} from '../blocks/board'
-import client, {BoardWebhook, WebhookInput} from '../octoClient'
+import client, {BoardWebhook, WebhookEditConflict, WebhookInput} from '../octoClient'
 
 import Dialog from './dialog'
 
@@ -59,6 +59,7 @@ const BoardWebhooks = ({board, onClose}: Props) => {
         setEditing(hook)
         setDraft({
             name: hook?.name || '',
+            revision: hook?.revision,
             url: '',
             format: hook?.format || 'json',
             enabled: hook?.enabled ?? true,
@@ -67,7 +68,14 @@ const BoardWebhooks = ({board, onClose}: Props) => {
     }
     const save = async () => {
         if (draft) {
-            await client.boardWebhooks(board.id, editing ? 'PUT' : 'POST', editing ? `/${editing.id}` : '', draft)
+            try {
+                await client.boardWebhooks(board.id, editing ? 'PUT' : 'POST', editing ? `/${editing.id}` : '', draft)
+            } catch (err) {
+                if (!(err instanceof WebhookEditConflict)) {
+                    throw err
+                }
+                setError(t({id: 'Webhooks.conflict', defaultMessage: 'This webhook was changed or deleted. Your changes were not saved. Check the updated list.'}))
+            }
             setDraft(undefined)
             await load()
         }

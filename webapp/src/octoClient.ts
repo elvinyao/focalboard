@@ -21,6 +21,7 @@ import {BoardSiteStatistics} from './statistics'
 
 export type ExternalLogin = 'oidc-start' | 'oidc' | 'ldap' | 'link'
 export type BoardWebhook = {
+    revision: number
     id: string
     name: string
     host: string
@@ -29,7 +30,8 @@ export type BoardWebhook = {
     enabled: boolean
     signed: boolean
 }
-export type WebhookInput = Omit<BoardWebhook, 'host' | 'signed' | 'id'> & {url: string, secret?: string}
+export type WebhookInput = Omit<BoardWebhook, 'host' | 'signed' | 'id' | 'revision'> & {url: string, secret?: string, revision?: number}
+export class WebhookEditConflict extends Error {}
 type ExternalResult = {url: string, flow: string} | {email: string, flow: string} | {token: string}
 
 //
@@ -565,6 +567,9 @@ class OctoClient {
             headers: this.headers(),
             body: JSON.stringify(input),
         })
+        if (method === 'PUT' && (response.status === 409 || response.status === 404)) {
+            throw new WebhookEditConflict()
+        }
         if (!response.ok) {
             throw new Error('Webhook request failed')
         }

@@ -860,27 +860,27 @@ func (s *SQLStore) SetSystemSetting(key string, value string) error {
 
 }
 
-func (s *SQLStore) UndeleteBlock(blockID string, modifiedBy string) error {
+func (s *SQLStore) UndeleteBlock(blockID string, modifiedBy string) (bool, error) {
 	if s.dbType == model.SqliteDBType {
 		return s.undeleteBlock(s.db, blockID, modifiedBy)
 	}
 	tx, txErr := s.db.BeginTx(context.Background(), nil)
 	if txErr != nil {
-		return txErr
+		return false, txErr
 	}
-	err := s.undeleteBlock(tx, blockID, modifiedBy)
+	result, err := s.undeleteBlock(tx, blockID, modifiedBy)
 	if err != nil {
 		if rollbackErr := tx.Rollback(); rollbackErr != nil {
 			s.logger.Error("transaction rollback error", mlog.Err(rollbackErr), mlog.String("methodName", "UndeleteBlock"))
 		}
-		return err
+		return false, err
 	}
 
 	if err := tx.Commit(); err != nil {
-		return err
+		return false, err
 	}
 
-	return nil
+	return result, nil
 
 }
 

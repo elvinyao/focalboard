@@ -89,7 +89,10 @@ destinations are blocked. This setting is independent of the existing global
    random shared signing secret (16–256 ASCII characters). Save, then **Send test**.
    Testing uses the saved destination even when paused. Each board can have up to 10 hooks.
 3. Edit a hook to change its format, events or enabled state. Blank URL and secret
-   fields preserve saved values. Protect database access and backups: URLs and secrets
+   fields preserve saved values. If someone else edited or deleted the hook, the
+   list refreshes without saving your changes. API clients must send the listed
+   `revision` on `PUT` (409 for missing or stale revision, 404 for a deleted hook).
+   Protect database access and backups: URLs and secrets
    are stored in the database, not returned by list requests or copied in board archives.
    Deleting a board removes its webhooks, even if the board is restored later.
 

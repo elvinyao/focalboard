@@ -153,8 +153,11 @@ func (a *App) InsertBlockAndNotify(block *model.Block, modifiedByID string, disa
 		return bErr
 	}
 
-	err := a.upsertBlock(block, modifiedByID)
+	action, err := a.upsertBlock(block, modifiedByID)
 	if err == nil {
+		if action != "" {
+			a.webhook.NotifyBoard(block, action, modifiedByID)
+		}
 		a.blockChangeNotifier.Enqueue(func() error {
 			a.wsAdapter.BroadcastBlockChange(board.TeamID, block)
 			a.metrics.IncrementBlocksInserted(1)
@@ -169,20 +172,21 @@ func (a *App) InsertBlockAndNotify(block *model.Block, modifiedByID string, disa
 	return err
 }
 
-func (a *App) upsertBlock(block *model.Block, actor string) error {
+func (a *App) upsertBlock(block *model.Block, actor string) (string, error) {
 	if !a.webhook.Enabled() || (block.Type != model.TypeCard && block.Type != model.TypeComment) {
-		return a.store.InsertBlock(block, actor)
+		return "", a.store.InsertBlock(block, actor)
 	}
 	old, lookupErr := a.store.GetBlock(block.ID)
 	if err := a.store.InsertBlock(block, actor); err != nil {
-		return err
+		return "", err
 	}
 	if model.IsErrNotFound(lookupErr) {
-		a.webhook.NotifyBoard(block, "created", actor)
-	} else if old != nil && old.BoardID == block.BoardID {
-		a.webhook.NotifyBoard(block, "updated", actor)
+		return "created", nil
 	}
-	return nil
+	if old != nil && old.BoardID == block.BoardID && block.Type == model.TypeCard {
+		return "updated", nil
+	}
+	return "", nil
 }
 
 func (a *App) InsertBlocks(blocks []*model.Block, modifiedByID string) ([]*model.Block, error) {
@@ -208,15 +212,31 @@ func (a *App) InsertBlocksAndNotify(blocks []*model.Block, modifiedByID string, 
 	}
 
 	needsNotify := make([]*model.Block, 0, len(blocks))
-	for i := range blocks {
-		err := a.upsertBlock(blocks[i], modifiedByID)
+	var comments []*model.Block
+	for _, block := range blocks {
+		var action string
+		action, err = a.upsertBlock(block, modifiedByID)
 		if err != nil {
-			return nil, err
+			break
 		}
-		needsNotify = append(needsNotify, blocks[i])
+		if action != "" {
+			if block.Type == model.TypeComment {
+				comments = append(comments, block)
+			} else {
+				a.webhook.NotifyBoard(block, action, modifiedByID)
+			}
+		}
+		needsNotify = append(needsNotify, block)
 
-		a.wsAdapter.BroadcastBlockChange(board.TeamID, blocks[i])
+		a.wsAdapter.BroadcastBlockChange(board.TeamID, block)
 		a.metrics.IncrementBlocksInserted(1)
+	}
+	// A comment may precede its card. Snapshot all saved comments before returning.
+	for _, comment := range comments {
+		a.webhook.NotifyBoard(comment, "created", modifiedByID)
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	a.blockChangeNotifier.Enqueue(func() error {
@@ -297,7 +317,7 @@ func (a *App) UndeleteBlock(blockID string, modifiedBy string) (*model.Block, er
 		return nil, nil
 	}
 
-	err = a.store.UndeleteBlock(blockID, modifiedBy)
+	restored, err := a.store.UndeleteBlock(blockID, modifiedBy)
 	if err != nil {
 		return nil, err
 	}
@@ -309,6 +329,10 @@ func (a *App) UndeleteBlock(blockID string, modifiedBy string) (*model.Block, er
 	}
 	if err != nil {
 		return nil, err
+	}
+
+	if !restored {
+		return block, nil
 	}
 
 	board, err := a.store.GetBoard(block.BoardID)

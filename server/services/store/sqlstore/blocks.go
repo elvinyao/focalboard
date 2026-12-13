@@ -450,26 +450,26 @@ func (s *SQLStore) deleteBlockAndChildren(db sq.BaseRunner, blockID string, modi
 	return s.deleteBlockChildren(db, block.BoardID, block.ID, modifiedBy)
 }
 
-func (s *SQLStore) undeleteBlock(db sq.BaseRunner, blockID string, modifiedBy string) error {
+func (s *SQLStore) undeleteBlock(db sq.BaseRunner, blockID string, modifiedBy string) (bool, error) {
 	blocks, err := s.getBlockHistory(db, blockID, model.QueryBlockHistoryOptions{Limit: 1, Descending: true})
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	if len(blocks) == 0 {
 		s.logger.Warn("undeleteBlock block not found", mlog.String("block_id", blockID))
-		return nil // undeleting non-exiting block is not considered an error (for now)
+		return false, nil
 	}
 	block := blocks[0]
 
 	if block.DeleteAt == 0 {
 		s.logger.Warn("undeleteBlock block not deleted", mlog.String("block_id", block.ID))
-		return nil // undeleting not deleted block is not considered an error (for now)
+		return false, nil
 	}
 
 	fieldsJSON, err := json.Marshal(block.Fields)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	now := utils.GetMillis()
@@ -512,14 +512,17 @@ func (s *SQLStore) undeleteBlock(db sq.BaseRunner, blockID string, modifiedBy st
 		Values(values...)
 
 	if _, err := insertHistoryQuery.Exec(); err != nil {
-		return err
+		return false, err
 	}
 
 	if _, err := insertQuery.Exec(); err != nil {
-		return err
+		return false, err
 	}
 
-	return s.undeleteBlockChildren(db, block.BoardID, block.ID, modifiedBy)
+	if err := s.undeleteBlockChildren(db, block.BoardID, block.ID, modifiedBy); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (s *SQLStore) getBlockCountsByType(db sq.BaseRunner) (map[string]int64, error) {
