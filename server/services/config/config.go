@@ -1,10 +1,6 @@
 package config
 
-import (
-	"log"
-
-	"github.com/spf13/viper"
-)
+import "github.com/spf13/viper"
 
 const (
 	DefaultServerRoot = "http://localhost:8000"
@@ -61,6 +57,20 @@ type Configuration struct {
 
 	AuthMode string `json:"authMode" mapstructure:"authMode"`
 
+	OIDCEnabled      bool   `json:"oidcEnabled" mapstructure:"oidcEnabled"`
+	OIDCIssuer       string `json:"oidcIssuer" mapstructure:"oidcIssuer"`
+	OIDCClientID     string `json:"oidcClientID" mapstructure:"oidcClientID"`
+	OIDCClientSecret string `json:"-" mapstructure:"oidcClientSecret"`
+
+	LDAPEnabled           bool   `json:"ldapEnabled" mapstructure:"ldapEnabled"`
+	LDAPURL               string `json:"ldapURL" mapstructure:"ldapURL"`
+	LDAPBaseDN            string `json:"ldapBaseDN" mapstructure:"ldapBaseDN"`
+	LDAPBindDN            string `json:"ldapBindDN" mapstructure:"ldapBindDN"`
+	LDAPBindPassword      string `json:"-" mapstructure:"ldapBindPassword"`
+	LDAPUsernameAttribute string `json:"ldapUsernameAttribute" mapstructure:"ldapUsernameAttribute"`
+	LDAPEmailAttribute    string `json:"ldapEmailAttribute" mapstructure:"ldapEmailAttribute"`
+	LDAPIDAttribute       string `json:"ldapIDAttribute" mapstructure:"ldapIDAttribute"`
+
 	LoggingCfgFile string `json:"logging_cfg_file" mapstructure:"logging_cfg_file"`
 	LoggingCfgJSON string `json:"logging_cfg_json" mapstructure:"logging_cfg_json"`
 
@@ -101,6 +111,18 @@ func ReadConfigFile(configFilePath string) (*Configuration, error) {
 	viper.SetDefault("LocalModeSocketLocation", "/var/tmp/focalboard_local.socket")
 	viper.SetDefault("EnablePublicSharedBoards", false)
 	viper.SetDefault("AuthMode", "native")
+	viper.SetDefault("OIDCEnabled", false)
+	viper.SetDefault("OIDCIssuer", "")
+	viper.SetDefault("OIDCClientID", "")
+	viper.SetDefault("OIDCClientSecret", "")
+	viper.SetDefault("LDAPEnabled", false)
+	viper.SetDefault("LDAPURL", "")
+	viper.SetDefault("LDAPBaseDN", "")
+	viper.SetDefault("LDAPBindDN", "")
+	viper.SetDefault("LDAPBindPassword", "")
+	viper.SetDefault("LDAPUsernameAttribute", "uid")
+	viper.SetDefault("LDAPEmailAttribute", "mail")
+	viper.SetDefault("LDAPIDAttribute", "entryUUID")
 	viper.SetDefault("NotifyFreqCardSeconds", 120)    // 2 minutes after last card edit
 	viper.SetDefault("NotifyFreqBoardSeconds", 86400) // 1 day after last card edit
 	viper.SetDefault("EnableDataRetention", false)
@@ -123,13 +145,5 @@ func ReadConfigFile(configFilePath string) (*Configuration, error) {
 		return nil, err
 	}
 
-	log.Println("readConfigFile")
-	log.Printf("%+v", removeSecurityData(configuration))
-
 	return &configuration, nil
-}
-
-func removeSecurityData(config Configuration) Configuration {
-	clean := config
-	return clean
 }

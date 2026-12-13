@@ -41,6 +41,7 @@ type API struct {
 	MattermostAuth  bool
 	logger          mlog.LoggerIFace
 	audit           *audit.Audit
+	flows           loginFlows
 }
 
 func NewAPI(

@@ -31,6 +31,7 @@ RUN chown -R nobody:nogroup /opt/focalboard
 
 WORKDIR /opt/focalboard
 
+COPY --from=gobuild /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=nodebuild --chown=nobody:nogroup /webapp/pack pack/
 COPY --from=gobuild --chown=nobody:nogroup /go/src/focalboard/bin/docker/focalboard-server bin/
 COPY --chown=nobody:nogroup LICENSE.txt LICENSE.txt

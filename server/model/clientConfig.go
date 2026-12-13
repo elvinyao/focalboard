@@ -3,6 +3,9 @@ package model
 // ClientConfig is the client configuration
 // swagger:model
 type ClientConfig struct {
+	OIDCEnabled bool `json:"oidcEnabled,omitempty"`
+	LDAPEnabled bool `json:"ldapEnabled,omitempty"`
+
 	// Is telemetry enabled
 	// required: true
 	Telemetry bool `json:"telemetry"`
