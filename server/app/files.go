@@ -21,6 +21,10 @@ var errEmptyFilename = errors.New("IsFileArchived: empty filename not allowed")
 var ErrFileNotFound = errors.New("file not found")
 
 func (a *App) SaveFile(reader io.Reader, teamID, boardID, filename string, asTemplate bool) (string, error) {
+	return a.saveFile(reader, teamID, boardID, filename, asTemplate, 0)
+}
+
+func (a *App) saveFile(reader io.Reader, teamID, boardID, filename string, asTemplate bool, maxSize int64) (string, error) {
 	// NOTE: File extension includes the dot
 	fileExtension := strings.ToLower(filepath.Ext(filename))
 	if fileExtension == ".jpeg" {
@@ -34,7 +38,18 @@ func (a *App) SaveFile(reader io.Reader, teamID, boardID, filename string, asTem
 	}
 	filePath := getDestinationFilePath(asTemplate, teamID, boardID, newFileName)
 
+	var limited *io.LimitedReader
+	if maxSize > 0 {
+		limited = newLimitedReader(reader, maxSize)
+		reader = limited
+	}
 	fileSize, appErr := a.filesBackend.WriteFile(reader, filePath)
+	if limited != nil && limitedReaderExceeded(limited) {
+		if err := a.filesBackend.RemoveFile(filePath); err != nil {
+			a.logger.Warn("failed to remove oversized import file", mlog.String("path", filePath), mlog.Err(err))
+		}
+		return "", errSizeLimitExceeded
+	}
 	if appErr != nil {
 		return "", fmt.Errorf("unable to store the file in the files storage: %w", appErr)
 	}

@@ -90,6 +90,8 @@ class CardFilter {
             }
         }
 
+        // A saved text clause can outlive a conversion to a multi-value property.
+        const textValue = typeof value === 'string' ? value : ''
         switch (filter.condition) {
         case 'includes': {
             if (filter.values?.length < 1) {
@@ -136,43 +138,43 @@ class CardFilter {
                 }
                 return dateValue.from === numericFilter
             }
-            return filter.values[0]?.toLowerCase() === value
+            return typeof value === 'string' && filter.values[0]?.toLowerCase() === value.toLowerCase()
         }
         case 'contains': {
             if (filter.values.length === 0) {
                 return true
             }
-            return (value as string || '').includes(filter.values[0]?.toLowerCase())
+            return textValue.toLowerCase().includes(filter.values[0]?.toLowerCase())
         }
         case 'notContains': {
             if (filter.values.length === 0) {
                 return true
             }
-            return !(value as string || '').includes(filter.values[0]?.toLowerCase())
+            return !textValue.toLowerCase().includes(filter.values[0]?.toLowerCase())
         }
         case 'startsWith': {
             if (filter.values.length === 0) {
                 return true
             }
-            return (value as string || '').startsWith(filter.values[0]?.toLowerCase())
+            return textValue.toLowerCase().startsWith(filter.values[0]?.toLowerCase())
         }
         case 'notStartsWith': {
             if (filter.values.length === 0) {
                 return true
             }
-            return !(value as string || '').startsWith(filter.values[0]?.toLowerCase())
+            return !textValue.toLowerCase().startsWith(filter.values[0]?.toLowerCase())
         }
         case 'endsWith': {
             if (filter.values.length === 0) {
                 return true
             }
-            return (value as string || '').endsWith(filter.values[0]?.toLowerCase())
+            return textValue.toLowerCase().endsWith(filter.values[0]?.toLowerCase())
         }
         case 'notEndsWith': {
             if (filter.values.length === 0) {
                 return true
             }
-            return !(value as string || '').endsWith(filter.values[0]?.toLowerCase())
+            return !textValue.toLowerCase().endsWith(filter.values[0]?.toLowerCase())
         }
         case 'isBefore': {
             if (filter.values.length === 0) {

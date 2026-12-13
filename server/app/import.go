@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -27,7 +28,7 @@ const (
 
 var (
 	errBlockIsNotABoard  = errors.New("block is not a board")
-	errSizeLimitExceeded = errors.New("size limit exceeded")
+	errSizeLimitExceeded = model.ErrRequestEntityTooLarge
 )
 
 // ImportArchive imports an archive containing zero or more boards, plus all
@@ -36,17 +37,50 @@ var (
 // Archives are ZIP files containing a `version.json` file and zero or more
 // directories, each containing a `board.jsonl` and zero or more image files.
 func (a *App) ImportArchive(r io.Reader, opt model.ImportArchiveOptions) error {
+	return a.importArchive(r, opt, a.effectiveArchiveEntryMaxSize())
+}
+
+func (a *App) importArchive(r io.Reader, opt model.ImportArchiveOptions, maxEntry int64) error {
+	replay, seekable := r.(io.ReadSeeker)
+	var start int64
+	if seekable {
+		var err error
+		start, err = replay.Seek(0, io.SeekCurrent)
+		if err != nil {
+			return err
+		}
+	}
+
 	// peek at the first bytes to see if this is a legacy archive format
 	br := bufio.NewReader(r)
 	peek, err := br.Peek(len(legacyFileBegin))
 	if err == nil && string(peek) == legacyFileBegin {
 		a.logger.Debug("importing legacy archive")
-		_, errImport := a.ImportBoardJSONL(br, opt)
+		_, errImport := a.importBoardJSONL(br, opt, maxEntry)
 
 		return errImport
 	}
 
-	zr := zipstream.NewReader(br)
+	// Boards are committed before their attachments. Check every entry before
+	// the first write, rewinding multipart uploads rather than copying them.
+	var input io.Reader = br
+	if !seekable {
+		tmp, err := os.CreateTemp("", "focalboard-import-*")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(tmp.Name())
+		defer tmp.Close()
+		input = io.TeeReader(br, tmp)
+		replay = tmp
+	}
+	if err := validateArchiveEntrySizes(input, maxEntry); err != nil {
+		return err
+	}
+	if _, err := replay.Seek(start, io.SeekStart); err != nil {
+		return err
+	}
+	zr := zipstream.NewReader(replay)
 
 	boardMap := make(map[string]*model.Board) // maps old board ids to new
 	fileMap := make(map[string]string)        // maps old fileIds to new
@@ -67,7 +101,7 @@ func (a *App) ImportArchive(r io.Reader, opt model.ImportArchiveOptions) error {
 
 		switch filename {
 		case "version.json":
-			ver, errVer := parseVersionFile(zr)
+			ver, errVer := parseVersionFile(zr, maxEntry)
 			if errVer != nil {
 				return errVer
 			}
@@ -75,7 +109,7 @@ func (a *App) ImportArchive(r io.Reader, opt model.ImportArchiveOptions) error {
 				return model.NewErrUnsupportedArchiveVersion(ver, archiveVersion)
 			}
 		case "board.jsonl":
-			board, err := a.ImportBoardJSONL(zr, opt)
+			board, err := a.importBoardJSONL(zr, opt, maxEntry)
 			if err != nil {
 				return fmt.Errorf("cannot import board %s: %w", dir, err)
 			}
@@ -88,9 +122,12 @@ func (a *App) ImportArchive(r io.Reader, opt model.ImportArchiveOptions) error {
 					mlog.String("dir", dir),
 					mlog.String("filename", filename),
 				)
+				if err := discardLimited(zr, maxEntry); err != nil {
+					return fmt.Errorf("cannot skip orphan file %s: %w", filename, err)
+				}
 				continue
 			}
-			newFileName, err := a.SaveFile(zr, opt.TeamID, board.ID, filename, board.IsTemplate)
+			newFileName, err := a.saveFile(zr, opt.TeamID, board.ID, filename, board.IsTemplate, maxEntry)
 			if err != nil {
 				return fmt.Errorf("cannot import file %s for board %s: %w", filename, dir, err)
 			}
@@ -149,13 +186,17 @@ func (a *App) fixImagesAttachments(boardMap map[string]*model.Board, fileMap map
 // ImportBoardJSONL imports a JSONL file containing blocks for one board. The resulting
 // board id is returned.
 func (a *App) ImportBoardJSONL(r io.Reader, opt model.ImportArchiveOptions) (*model.Board, error) {
+	return a.importBoardJSONL(r, opt, a.effectiveArchiveEntryMaxSize())
+}
+
+func (a *App) importBoardJSONL(r io.Reader, opt model.ImportArchiveOptions, maxEntry int64) (*model.Board, error) {
 	// TODO: Stream this once `model.GenerateBlockIDs` can take a stream of blocks.
 	//       We don't want to load the whole file in memory, even though it's a single board.
 	boardsAndBlocks := &model.BoardsAndBlocks{
 		Blocks: make([]*model.Block, 0, 10),
 		Boards: make([]*model.Board, 0, 10),
 	}
-	lineReader := &io.LimitedReader{R: r, N: importMaxFileSize + 1}
+	lineReader := newLimitedReader(r, maxEntry)
 	scanner := bufio.NewScanner(lineReader)
 
 	userID := opt.ModifiedBy
@@ -169,7 +210,7 @@ func (a *App) ImportBoardJSONL(r io.Reader, opt model.ImportArchiveOptions) (*mo
 	lineNum := 1
 	firstLine := true
 	for scanner.Scan() {
-		if lineReader.N <= 0 {
+		if limitedReaderExceeded(lineReader) {
 			return nil, fmt.Errorf("error parsing archive line %d: %w", lineNum, errSizeLimitExceeded)
 		}
 
@@ -453,10 +494,32 @@ func arrayMapsValue(m map[string]interface{}, key string) ([]map[string]interfac
 	return arr, true
 }
 
-func parseVersionFile(r io.Reader) (int, error) {
-	file, err := io.ReadAll(r)
+func newLimitedReader(r io.Reader, limit int64) *io.LimitedReader {
+	return &io.LimitedReader{R: r, N: limit + 1}
+}
+
+func limitedReaderExceeded(lr *io.LimitedReader) bool {
+	return lr.N <= 0
+}
+
+func (a *App) effectiveArchiveEntryMaxSize() int64 {
+	maxEntry := int64(importMaxFileSize)
+	if a.config != nil {
+		if cfgMax := a.config.MaxFileSize; cfgMax > 0 && cfgMax < maxEntry {
+			maxEntry = cfgMax
+		}
+	}
+	return maxEntry
+}
+
+func parseVersionFile(r io.Reader, maxSize int64) (int, error) {
+	lr := newLimitedReader(r, maxSize)
+	file, err := io.ReadAll(lr)
 	if err != nil {
 		return 0, fmt.Errorf("cannot read version.json: %w", err)
+	}
+	if limitedReaderExceeded(lr) {
+		return 0, fmt.Errorf("cannot read version.json: %w", errSizeLimitExceeded)
 	}
 
 	var header model.ArchiveHeader
@@ -464,4 +527,31 @@ func parseVersionFile(r io.Reader) (int, error) {
 		return 0, fmt.Errorf("cannot parse version.json: %w", err)
 	}
 	return header.Version, nil
+}
+
+func validateArchiveEntrySizes(r io.Reader, limit int64) error {
+	zr := zipstream.NewReader(r)
+	for {
+		hdr, err := zr.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := discardLimited(zr, limit); err != nil {
+			return fmt.Errorf("cannot validate archive entry %s: %w", hdr.Name, err)
+		}
+	}
+}
+
+func discardLimited(r io.Reader, limit int64) error {
+	lr := newLimitedReader(r, limit)
+	if _, err := io.Copy(io.Discard, lr); err != nil {
+		return err
+	}
+	if limitedReaderExceeded(lr) {
+		return errSizeLimitExceeded
+	}
+	return nil
 }

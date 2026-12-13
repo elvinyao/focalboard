@@ -1,15 +1,70 @@
 package app
 
 import (
+	"archive/zip"
 	"bytes"
+	"io"
+	"strings"
 	"testing"
 
 	"github.com/mattermost/focalboard/server/utils"
 
 	"github.com/golang/mock/gomock"
 	"github.com/mattermost/focalboard/server/model"
+	"github.com/mattermost/mattermost/server/public/plugin/plugintest/mock"
 	"github.com/stretchr/testify/require"
 )
+
+func TestArchiveEntryLimits(t *testing.T) {
+	th, tearDown := SetupTestHelper(t)
+	defer tearDown()
+
+	require.Equal(t, int64(importMaxFileSize), th.App.effectiveArchiveEntryMaxSize())
+	th.App.config.MaxFileSize = importMaxFileSize * 2
+	require.Equal(t, int64(importMaxFileSize), th.App.effectiveArchiveEntryMaxSize())
+
+	const version = `{"version":2}`
+	th.App.config.MaxFileSize = int64(len(version))
+	for _, tc := range []struct {
+		name, body string
+		wantErr    error
+	}{
+		{"version.json", version, nil},
+		{"version.json", version + " ", model.ErrRequestEntityTooLarge},
+		{"orphan/image.jpg", version, nil},
+		{"orphan/image.jpg", version + " ", model.ErrRequestEntityTooLarge},
+		{"board/board.jsonl", version + " ", model.ErrRequestEntityTooLarge},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			zw := zip.NewWriter(&buf)
+			w, err := zw.Create(tc.name)
+			require.NoError(t, err)
+			_, err = io.WriteString(w, tc.body)
+			require.NoError(t, err)
+			require.NoError(t, zw.Close())
+			require.ErrorIs(t, th.App.ImportArchive(&buf, model.ImportArchiveOptions{}), tc.wantErr)
+		})
+	}
+}
+
+func TestOversizedArchiveAttachment(t *testing.T) {
+	th, tearDown := SetupTestHelper(t)
+	defer tearDown()
+
+	var savedPath string
+	th.FilesBackend.On("WriteFile", mock.Anything, mock.Anything).Return(func(r io.Reader, path string) int64 {
+		savedPath = path
+		n, err := io.Copy(io.Discard, r)
+		require.NoError(t, err)
+		require.Equal(t, int64(5), n)
+		return n
+	}, nil).Once()
+	th.FilesBackend.On("RemoveFile", mock.Anything).Return(nil).Once()
+	_, err := th.App.saveFile(strings.NewReader("abcdef"), "team", "board", "image.jpg", false, 4)
+	require.ErrorIs(t, err, model.ErrRequestEntityTooLarge)
+	th.FilesBackend.AssertCalled(t, "RemoveFile", savedPath)
+}
 
 func TestApp_ImportArchive(t *testing.T) {
 	th, tearDown := SetupTestHelper(t)

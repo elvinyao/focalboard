@@ -919,28 +919,34 @@ func (c *Client) ExportBoardArchive(boardID string) ([]byte, *Response) {
 }
 
 func (c *Client) ImportArchive(teamID string, data io.Reader) *Response {
-	body := &bytes.Buffer{}
-	writer := multipart.NewWriter(body)
-	part, err := writer.CreateFormFile(api.UploadFormFileKey, "file")
-	if err != nil {
-		return &Response{Error: err}
-	}
-	if _, err = io.Copy(part, data); err != nil {
-		return &Response{Error: err}
-	}
-	writer.Close()
-
-	opt := func(r *http.Request) {
-		r.Header.Add("Content-Type", writer.FormDataContentType())
-	}
-
-	r, err := c.doAPIRequestReader(http.MethodPost, c.APIURL+c.GetTeamRoute(teamID)+"/archive/import", body, "", opt)
+	r, err := c.DoAPIPostMultipart(c.GetTeamRoute(teamID)+"/archive/import", api.UploadFormFileKey, "file", data)
 	if err != nil {
 		return BuildErrorResponse(r, err)
 	}
 	defer closeBody(r)
 
 	return BuildResponse(r)
+}
+
+func (c *Client) DoAPIPostMultipart(url, fieldName, fileName string, data io.Reader) (*http.Response, error) {
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	part, err := writer.CreateFormFile(fieldName, fileName)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = io.Copy(part, data); err != nil {
+		return nil, err
+	}
+	if err = writer.Close(); err != nil {
+		return nil, err
+	}
+
+	opt := func(r *http.Request) {
+		r.Header.Add("Content-Type", writer.FormDataContentType())
+	}
+
+	return c.doAPIRequestReader(http.MethodPost, c.APIURL+url, body, "", opt)
 }
 
 func (c *Client) MoveContentBlock(srcBlockID string, dstBlockID string, where string, userID string) (bool, *Response) {

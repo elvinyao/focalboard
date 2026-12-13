@@ -8,11 +8,13 @@ the Focalboard database and files will be persisted in a named volumed called `f
 From the Focalboard project root directory:
 
 ```bash
-docker build -f docker/Dockerfile -t focalboard .
-docker run -it -v "fbdata:/opt/focalboard/data" -p 80:8000 focalboard
+docker build --build-arg BUILD_HASH="$(git rev-parse HEAD)" -f docker/Dockerfile -t focalboard .
+docker run --rm -it -v "fbdata:/opt/focalboard/data" -p 127.0.0.1:8000:8000 focalboard
 ```
 
-Open a browser to [localhost](http://localhost) to start
+Open [localhost:8000](http://localhost:8000). Reuse the same volume when replacing the container.
+
+The server limits each decompressed archive entry to 70 MiB. To set a limit on the whole multipart upload as well, set `maxfilesize` (bytes) in `docker/server_config.json` before building. A smaller positive value also lowers the per-entry limit for uploaded archives, but not for bundled templates.
 
 ## Alternative architectures
 

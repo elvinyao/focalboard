@@ -1,7 +1,7 @@
-> [!WARNING]
-> This repository is currently not maintained. If you're interested in becoming a maintainer please [let us know here](https://github.com/mattermost-community/focalboard/issues/5038).
->
-> This repository only contains standalone Focalboard. If you're looking for the Mattermost plugin please see [mattermost/mattermost-plugin-boards](https://github.com/mattermost/mattermost-plugin-boards).
+> [!NOTE]
+> This fork targets the [standalone Personal Server](docker/README.md). It selectively backports fixes from
+> [Mattermost Boards](https://github.com/mattermost/mattermost-plugin-boards) without requiring a Mattermost installation.
+> The [original standalone project](https://github.com/mattermost-community/focalboard/issues/5038) is seeking maintainers.
 >
 
 # Focalboard
@@ -30,6 +30,30 @@ It helps define, organize, track and manage work across individuals and teams. F
 * **Linux Desktop**: Download `focalboard-linux.tar.gz` from the [latest release](https://github.com/mattermost/focalboard/releases), unpack, and open `focalboard-app`.
 
 ### Personal Server
+
+**Docker**: [Build and run this fork with persistent SQLite storage](docker/README.md). The upstream binaries below do not contain this fork's changes.
+
+### Tracking Boards fixes
+
+| Upstream change | Standalone treatment |
+| --- | --- |
+| [#160](https://github.com/mattermost/mattermost-plugin-boards/pull/160) Case-insensitive text filters | Cherry-picked with tests |
+| [#213](https://github.com/mattermost/mattermost-plugin-boards/pull/213) Missing latest-update blocks | Cherry-picked with tests |
+| [#220](https://github.com/mattermost/mattermost-plugin-boards/pull/220) Archive import limits | Adapted to standalone storage and embedded templates |
+
+This is a partial list of applied fixes, not full security coverage. To review a new [release](https://github.com/mattermost/mattermost-plugin-boards/releases), fetch the two release tags into a separate namespace and inspect the changes between them:
+
+```sh
+previous=v10.1.0
+next=v10.2.0
+git fetch --no-tags https://github.com/mattermost/mattermost-plugin-boards.git \
+  "refs/tags/$previous:refs/boards/$previous" "refs/tags/$next:refs/boards/$next"
+git log --oneline "refs/boards/$previous..refs/boards/$next" -- server webapp
+```
+
+Review the diff and prerequisites before using `git cherry-pick -x` on an individual commit. For manual ports, record the source SHA, test with standalone authentication and storage, and update the table. Do not merge the plugin branch wholesale.
+
+### Original upstream packages
 
 **Ubuntu**: You can download and run the compiled Focalboard **Personal Server** on Ubuntu by following [our latest install guide](https://www.focalboard.com/download/personal-edition/ubuntu/).
 
