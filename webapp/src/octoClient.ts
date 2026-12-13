@@ -19,6 +19,9 @@ import {BoardsCloudLimits} from './boardsCloudLimits'
 import {TopBoardResponse} from './insights'
 import {BoardSiteStatistics} from './statistics'
 
+export type ExternalLogin = 'oidc-start' | 'oidc' | 'ldap' | 'link'
+type ExternalResult = {url: string, flow: string} | {email: string, flow: string} | {token: string}
+
 //
 // OctoClient is the client interface to the server APIs
 //
@@ -83,6 +86,18 @@ class OctoClient {
             return true
         }
         return false
+    }
+
+    async externalLogin(action: ExternalLogin, data: Record<string, string>): Promise<ExternalResult> {
+        const response = await fetch(`${this.getBaseURL()}/api/v2/login/${action}`, {
+            method: 'POST',
+            headers: this.headers(),
+            body: JSON.stringify(data),
+        })
+        if (!response.ok) {
+            throw new Error('External login failed')
+        }
+        return response.json()
     }
 
     async logout(): Promise<boolean> {

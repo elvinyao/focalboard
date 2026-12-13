@@ -108,6 +108,10 @@ func (a *App) Login(username, email, password, mfaToken string) (string, error) 
 		return "", errors.New("invalid username or password")
 	}
 
+	return a.createLoginSession(user)
+}
+
+func (a *App) createLoginSession(user *model.User) (string, error) {
 	authService := user.AuthService
 	if authService == "" {
 		authService = "native"

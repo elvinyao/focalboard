@@ -20,6 +20,7 @@ import (
 func (a *API) registerAuthRoutes(r *mux.Router) {
 	// personal-server specific routes. These are not needed in plugin mode.
 	r.HandleFunc("/login", a.handleLogin).Methods("POST")
+	r.HandleFunc("/login/{action:oidc-start|oidc|ldap|link}", a.handleExternalLogin).Methods("POST")
 	r.HandleFunc("/logout", a.sessionRequired(a.handleLogout)).Methods("POST")
 	r.HandleFunc("/register", a.handleRegister).Methods("POST")
 	r.HandleFunc("/teams/{teamID}/regenerate_signup_token", a.sessionRequired(a.handlePostTeamRegenerateSignupToken)).Methods("POST")
