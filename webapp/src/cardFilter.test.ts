@@ -742,6 +742,21 @@ describe('src/cardFilter', () => {
             options: [],
         }
 
+        test('saved text filters handle a property converted to multi-select', () => {
+            const convertedCard = TestBlockFactory.createCard(board)
+            const convertedTemplate: IPropertyTemplate = {...template, type: 'multiSelect'}
+            convertedCard.fields.properties[template.id] = ['red-option-id']
+
+            for (const condition of ['is', 'contains', 'startsWith', 'endsWith'] as const) {
+                const clause = createFilterClause({propertyId: template.id, condition, values: ['red']})
+                expect(CardFilter.isClauseMet(clause, [convertedTemplate], convertedCard)).toBe(false)
+            }
+            for (const condition of ['notContains', 'notStartsWith', 'notEndsWith'] as const) {
+                const clause = createFilterClause({propertyId: template.id, condition, values: ['red']})
+                expect(CardFilter.isClauseMet(clause, [convertedTemplate], convertedCard)).toBe(true)
+            }
+        })
+
         test('should match when filter value is "Red" and card value is "Red" (is condition)', () => {
             const filterClauseIs = createFilterClause({propertyId: 'colorPropertyId', condition: 'is', values: ['Red']})
             const result = CardFilter.isClauseMet(filterClauseIs, [template], textCard)
