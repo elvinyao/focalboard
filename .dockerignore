@@ -2,6 +2,8 @@ CHANGELOG.md
 README.md
 
 node_modules
+webapp/node_modules
+webapp/pack
 .github/
 mac/
 win-wpf/
