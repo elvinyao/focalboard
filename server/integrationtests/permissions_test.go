@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mattermost/focalboard/server/api"
 	"github.com/mattermost/focalboard/server/client"
 	"github.com/mattermost/focalboard/server/model"
 	"github.com/stretchr/testify/require"
@@ -294,7 +295,11 @@ func runTestCases(t *testing.T, ttCases []TestCase, testData TestData, clients C
 				response, err = reqClient.DoAPIGet(url, "")
 				defer response.Body.Close()
 			case methodPost:
-				response, err = reqClient.DoAPIPost(url, tc.body)
+				if strings.HasSuffix(url, "/archive/import") {
+					response, err = reqClient.DoAPIPostMultipart(url, api.UploadFormFileKey, "archive.boardarchive", bytes.NewReader(minimalImportArchiveZip(t)))
+				} else {
+					response, err = reqClient.DoAPIPost(url, tc.body)
+				}
 				defer response.Body.Close()
 			case methodPatch:
 				response, err = reqClient.DoAPIPatch(url, tc.body)
@@ -3646,11 +3651,11 @@ func TestPermissionsBoardArchiveImport(t *testing.T) {
 	ttCases := []TestCase{
 		{"/teams/test-team/archive/import", methodPost, "", userAnon, http.StatusUnauthorized, 0},
 		{"/teams/test-team/archive/import", methodPost, "", userNoTeamMember, http.StatusForbidden, 1},
-		{"/teams/test-team/archive/import", methodPost, "", userTeamMember, http.StatusOK, 1},
-		{"/teams/test-team/archive/import", methodPost, "", userViewer, http.StatusOK, 1},
-		{"/teams/test-team/archive/import", methodPost, "", userCommenter, http.StatusOK, 1},
-		{"/teams/test-team/archive/import", methodPost, "", userEditor, http.StatusOK, 1},
-		{"/teams/test-team/archive/import", methodPost, "", userAdmin, http.StatusOK, 1},
+		{"/teams/test-team/archive/import", methodPost, "", userTeamMember, http.StatusOK, 0},
+		{"/teams/test-team/archive/import", methodPost, "", userViewer, http.StatusOK, 0},
+		{"/teams/test-team/archive/import", methodPost, "", userCommenter, http.StatusOK, 0},
+		{"/teams/test-team/archive/import", methodPost, "", userEditor, http.StatusOK, 0},
+		{"/teams/test-team/archive/import", methodPost, "", userAdmin, http.StatusOK, 0},
 		{"/teams/test-team/archive/import", methodPost, "", userGuest, http.StatusForbidden, 0},
 	}
 
