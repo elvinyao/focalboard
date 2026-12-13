@@ -72,7 +72,7 @@ func (c *Client) Save(boardID, id string, input Input) error {
 	}
 	hook := model.BoardWebhook{Name: strings.TrimSpace(input.Name), Format: input.Format, Enabled: input.Enabled, Events: input.Events}
 	if id == "" {
-		if len(hooks) >= 10 {
+		if len(hooks) >= model.MaxBoardWebhooks {
 			return model.NewErrBadRequest("maximum 10 webhooks per board")
 		}
 		hook.ID = utils.NewID(utils.IDTypeNone)

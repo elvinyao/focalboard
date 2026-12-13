@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -21,7 +22,8 @@ import (
 
 type testStore struct {
 	Store
-	hooks []model.BoardWebhook
+	hooks       []model.BoardWebhook
+	cardDeleted bool
 }
 
 func (s testStore) BoardWebhooks(id string) ([]model.BoardWebhook, error) {
@@ -36,7 +38,71 @@ func (s testStore) GetBoard(id string) (*model.Board, error) {
 }
 
 func (s testStore) GetBlock(id string) (*model.Block, error) {
+	if s.cardDeleted {
+		return nil, model.NewErrNotFound("card")
+	}
 	return &model.Block{ID: id, BoardID: "board", Title: "Ship", Type: model.TypeCard}, nil
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestQueuedBoardWebhooks(t *testing.T) {
+	hook := func(id string) model.BoardWebhook {
+		return model.BoardWebhook{
+			ID: id, Revision: 1, Enabled: true, Format: "json",
+			URL: "https://hooks.example.org/" + id, Events: []string{"comment.created"},
+		}
+	}
+	for _, tc := range []struct {
+		name           string
+		beforeDelivery func(*testStore)
+		afterFirst     func(*testStore)
+		retry          bool
+	}{
+		{name: "added after enqueue", beforeDelivery: func(s *testStore) { s.hooks = append(s.hooks, hook("later")) }},
+		{name: "card deleted after comment", beforeDelivery: func(s *testStore) { s.cardDeleted = true }},
+		{name: "deleted while earlier destination was sending", afterFirst: func(s *testStore) { s.hooks = s.hooks[:1] }},
+		{name: "paused while earlier destination was sending", afterFirst: func(s *testStore) { s.hooks[1].Enabled = false }},
+		{name: "reconfigured while earlier destination was sending", afterFirst: func(s *testStore) { s.hooks[1].Revision++ }},
+		{name: "reconfigured before retry", retry: true, afterFirst: func(s *testStore) { s.hooks[0].Revision++ }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &testStore{hooks: []model.BoardWebhook{hook("one")}}
+			if tc.afterFirst != nil && !tc.retry {
+				store.hooks = append(store.hooks, hook("two"))
+			}
+			var paths []string
+			transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				paths = append(paths, r.URL.Path)
+				var body event
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+				require.Equal(t, "Ship", body.CardTitle)
+				require.Equal(t, "Ready", body.Comment)
+				if tc.afterFirst != nil {
+					tc.afterFirst(store)
+				}
+				status := http.StatusOK
+				if tc.retry {
+					status = http.StatusServiceUnavailable
+				}
+				return &http.Response{StatusCode: status, Body: http.NoBody}, nil
+			})
+			c := NewClient(&config.Configuration{AuthMode: "native", BoardWebhookHosts: "hooks.example.org"}, nil)
+			c.store = store
+			c.dispatcher = &dispatcher{ctx: context.Background(), queue: make(chan event, 1), http: &http.Client{Transport: transport}}
+			c.NotifyBoard(&model.Block{ID: "comment", ParentID: "card", BoardID: "board", Type: model.TypeComment, Title: "Ready"}, "created", "user")
+			require.Len(t, c.dispatcher.queue, 1)
+			if tc.beforeDelivery != nil {
+				tc.beforeDelivery(store)
+			}
+			require.NoError(t, c.deliver(<-c.dispatcher.queue))
+			require.Equal(t, []string{"/one"}, paths)
+		})
+	}
 }
 
 func TestDelivery(t *testing.T) {
@@ -98,7 +164,9 @@ func TestDelivery(t *testing.T) {
 	require.JSONEq(t, `{"text":"[Release] New comment: Ship\nReady @\u200ball"}`, chat.body)
 	require.NoError(t, c.Test(context.Background(), &model.Board{ID: "board", Title: "Release"}, "chat"))
 	require.JSONEq(t, `{"text":"[Release] Webhook test"}`, next().body)
-	require.NoError(t, c.deliver(event{BoardID: "other", Event: "card.created"}))
+	other := event{BoardID: "other", Event: "card.created"}
+	require.NoError(t, c.snapshot(&other))
+	require.Empty(t, other.targets)
 	require.Empty(t, got)
 }
 

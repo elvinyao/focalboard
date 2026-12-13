@@ -116,6 +116,15 @@ func (a *App) PatchBlocksAndNotify(teamID string, blockPatches *model.BlockPatch
 		return err
 	}
 
+	if a.webhook.Enabled() {
+		updated, err := a.store.GetBlocksByIDs(blockPatches.BlockIDs)
+		if err != nil {
+			a.logger.Warn("Cannot load updated blocks for board webhooks", mlog.Err(err))
+		}
+		for _, block := range updated {
+			a.webhook.NotifyBoard(block, "updated", modifiedByID)
+		}
+	}
 	a.blockChangeNotifier.Enqueue(func() error {
 		a.metrics.IncrementBlocksPatched(len(oldBlocks))
 		for i, blockID := range blockPatches.BlockIDs {
@@ -124,7 +133,6 @@ func (a *App) PatchBlocksAndNotify(teamID string, blockPatches *model.BlockPatch
 				return err
 			}
 			a.wsAdapter.BroadcastBlockChange(teamID, newBlock)
-			a.webhook.NotifyBoard(newBlock, "updated", modifiedByID)
 			a.webhook.NotifyUpdate(newBlock)
 			if !disableNotify {
 				a.notifyBlockChanged(notify.Update, newBlock, oldBlocks[i], modifiedByID)

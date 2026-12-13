@@ -75,6 +75,7 @@ func (c *Client) Shutdown() {
 }
 
 type event struct {
+	targets    []target
 	ID         string `json:"id"`
 	Event      string `json:"event"`
 	Timestamp  int64  `json:"timestamp"`
@@ -85,6 +86,11 @@ type event struct {
 	CardTitle  string `json:"cardTitle,omitempty"`
 	CommentID  string `json:"commentId,omitempty"`
 	Comment    string `json:"comment,omitempty"`
+}
+
+type target struct {
+	id       string
+	revision int64
 }
 
 func (c *Client) NotifyBoard(block *model.Block, action, actor string) {
@@ -101,11 +107,47 @@ func (c *Client) NotifyBoard(block *model.Block, action, actor string) {
 		return
 	}
 	e.ID = utils.NewID(utils.IDTypeNone)
+	if err := c.snapshot(&e); err != nil {
+		c.logger.Warn("Cannot load board webhook data", mlog.String("eventID", e.ID))
+		return
+	}
+	if len(e.targets) == 0 {
+		return
+	}
 	select {
 	case c.dispatcher.queue <- e:
 	default:
 		c.logger.Warn("Board webhook queue full", mlog.String("eventID", e.ID))
 	}
+}
+
+// Freeze the audience and payload before returning to the caller. Do not queue URLs or secrets.
+func (c *Client) snapshot(e *event) error {
+	hooks, err := c.store.BoardWebhooks(e.BoardID)
+	if err != nil {
+		return err
+	}
+	for _, hook := range hooks {
+		if hook.Enabled && slices.Contains(hook.Events, e.Event) {
+			e.targets = append(e.targets, target{id: hook.ID, revision: hook.Revision})
+		}
+	}
+	if len(e.targets) == 0 {
+		return nil
+	}
+	board, err := c.store.GetBoard(e.BoardID)
+	if err != nil {
+		return err
+	}
+	e.BoardTitle = board.Title
+	if e.CommentID != "" {
+		card, err := c.store.GetBlock(e.CardID)
+		if err != nil || card == nil || card.BoardID != e.BoardID || card.Type != model.TypeCard {
+			return errors.New("missing comment parent")
+		}
+		e.CardTitle = card.Title
+	}
+	return nil
 }
 
 func (c *Client) run() {
@@ -116,59 +158,55 @@ func (c *Client) run() {
 		case <-d.ctx.Done():
 			return
 		case e := <-d.queue:
-			if err := c.deliver(e); err != nil {
-				c.logger.Warn("Cannot load board webhook data", mlog.String("eventID", e.ID))
+			if err := c.deliver(e); err != nil && d.ctx.Err() == nil {
+				c.logger.Warn("Board webhook delivery failed", mlog.String("eventID", e.ID), mlog.Err(err))
 			}
 		}
 	}
 }
 
 func (c *Client) deliver(e event) error {
-	hooks, err := c.store.BoardWebhooks(e.BoardID)
-	if err != nil || len(hooks) == 0 {
-		return err
-	}
-	board, err := c.store.GetBoard(e.BoardID)
-	if err != nil {
-		return err
-	}
-	e.BoardTitle = board.Title
-	if e.CommentID != "" {
-		card, err := c.store.GetBlock(e.CardID)
-		if err != nil || card.BoardID != e.BoardID || card.Type != model.TypeCard {
-			return errors.New("missing comment parent")
-		}
-		e.CardTitle = card.Title
-	}
 	ctx := c.dispatcher.ctx
-	for _, hook := range hooks {
-		if !hook.Enabled || !slices.Contains(hook.Events, e.Event) {
-			continue
+	var failures error
+	for _, dest := range e.targets {
+		if err := c.deliverTo(ctx, e, dest); err != nil {
+			failures = errors.Join(failures, fmt.Errorf("webhook %s failed", dest.id))
 		}
-		ok, retry := c.send(ctx, hook, e)
-		for _, delay := range []time.Duration{time.Second, 4 * time.Second} {
-			if !retry {
-				break
-			}
+	}
+	return failures
+}
+
+func (c *Client) deliverTo(ctx context.Context, e event, dest target) error {
+	for _, delay := range []time.Duration{0, time.Second, 4 * time.Second} {
+		if delay != 0 {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
 			case <-time.After(delay):
 			}
-			current, err := c.store.BoardWebhooks(e.BoardID)
-			if err != nil || !slices.ContainsFunc(current, func(h model.BoardWebhook) bool {
-				return h.Enabled && h.ID == hook.ID && h.URL == hook.URL && h.Secret == hook.Secret &&
-					h.Format == hook.Format && slices.Contains(h.Events, e.Event)
-			}) {
-				break
-			}
-			ok, retry = c.send(ctx, hook, e)
 		}
-		if !ok {
-			c.logger.Warn("Board webhook delivery failed", mlog.String("webhookID", hook.ID), mlog.String("eventID", e.ID))
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		current, err := c.store.BoardWebhooks(e.BoardID)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(current, func(h model.BoardWebhook) bool {
+			return h.ID == dest.id && h.Revision == dest.revision && h.Enabled && slices.Contains(h.Events, e.Event)
+		})
+		if i < 0 {
+			return nil
+		}
+		ok, retry := c.send(ctx, current[i], e)
+		if ok {
+			return nil
+		}
+		if !retry {
+			break
 		}
 	}
-	return nil
+	return errors.New("delivery unsuccessful")
 }
 
 func (c *Client) Test(ctx context.Context, board *model.Board, id string) error {

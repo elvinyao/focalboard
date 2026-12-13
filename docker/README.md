@@ -114,6 +114,11 @@ within five seconds. Network errors, 408, 429 and 5xx are retried twice (after
 one then four seconds); manual tests run once. Events may be lost on restart or
 queue overflow. Check server logs for failed deliveries and full queues.
 
+Events capture the board and card titles and matching subscriptions when queued.
+New subscriptions do not receive earlier events. Before each attempt, including
+retries, the worker skips subscriptions that were edited, paused or deleted.
+Changes cannot cancel an HTTP request already in progress.
+
 ## Docker-Compose
 
 Docker-Compose provides the option to automate the build and run step, or even include some of the steps from the [personal server setup](https://www.focalboard.com/download/personal-edition/ubuntu/).
