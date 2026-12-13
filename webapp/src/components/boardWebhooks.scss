@@ -1,0 +1,92 @@
+.BoardWebhooks {
+    .dialog {
+        max-height: 90vh;
+    }
+
+    .webhook-body {
+        padding: 0 32px 28px;
+        overflow-wrap: anywhere;
+        font-size: 14px;
+
+        section {
+            border-top: 1px solid rgba(var(--center-channel-color-rgb), 0.16);
+            padding: 16px 0;
+
+            span {
+                margin-left: 12px;
+                opacity: 0.72;
+            }
+        }
+
+        p {
+            margin: 4px 0 14px;
+            opacity: 0.8;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 12px;
+        }
+
+        button,
+        input:not([type='checkbox']),
+        select {
+            padding: 8px 12px;
+            border: 1px solid rgba(var(--center-channel-color-rgb), 0.24);
+            border-radius: 4px;
+            color: rgb(var(--center-channel-color-rgb));
+            background-color: rgb(var(--center-channel-bg-rgb));
+        }
+
+        input:not([type='checkbox']),
+        select {
+            display: block;
+            margin-top: 4px;
+            width: 100%;
+        }
+
+        input[type='checkbox'] {
+            margin-right: 8px;
+        }
+
+        fieldset {
+            border: 0;
+            padding: 0;
+            margin: 0;
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+        }
+
+        legend {
+            font-size: inherit;
+            margin-bottom: 8px;
+            color: inherit;
+        }
+
+        .webhook-actions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            justify-content: flex-end;
+        }
+
+        button {
+            cursor: pointer;
+
+            &.primary {
+                color: rgb(var(--button-color-rgb));
+                background-color: rgb(var(--button-bg-rgb));
+            }
+
+            &:disabled {
+                opacity: 0.5;
+                cursor: default;
+            }
+
+            &:hover:not(:disabled) {
+                border-color: rgb(var(--button-bg-rgb));
+            }
+        }
+    }
+}

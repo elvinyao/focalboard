@@ -475,6 +475,9 @@ func (s *SQLStore) deleteBoardAndChildren(db sq.BaseRunner, boardID, userID stri
 		return nil
 	}
 
+	if _, err := s.getQueryBuilder(db).Delete(s.tablePrefix+"board_webhooks").Where(sq.Eq{"board_id": boardID}).Exec(); err != nil {
+		return err
+	}
 	return s.deleteBlockChildren(db, boardID, "", userID)
 }
 

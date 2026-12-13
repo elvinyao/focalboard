@@ -20,21 +20,26 @@ func (wh *Client) NotifyUpdate(block *model.Block) {
 
 	json, err := json.Marshal(block)
 	if err != nil {
-		wh.logger.Fatal("NotifyUpdate: json.Marshal", mlog.Err(err))
+		wh.logger.Error("NotifyUpdate: json.Marshal", mlog.Err(err))
+		return
 	}
 	for _, url := range wh.config.WebhookUpdate {
-		resp, _ := http.Post(url, "application/json", bytes.NewBuffer(json)) //nolint:gosec
-		_, _ = io.ReadAll(resp.Body)
+		resp, err := http.Post(url, "application/json", bytes.NewBuffer(json)) //nolint:gosec
+		if err != nil {
+			wh.logger.Warn("Global webhook delivery failed")
+			continue
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		resp.Body.Close()
-
-		wh.logger.Debug("webhook.NotifyUpdate", mlog.String("url", url))
 	}
 }
 
 // Client is a webhook client.
 type Client struct {
-	config *config.Configuration
-	logger mlog.LoggerIFace
+	config     *config.Configuration
+	logger     mlog.LoggerIFace
+	store      Store
+	dispatcher *dispatcher
 }
 
 // NewClient creates a new Client.

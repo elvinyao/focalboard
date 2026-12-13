@@ -79,6 +79,7 @@ func (a *API) RegisterRoutes(r *mux.Router) {
 	a.registerMembersRoutes(apiv2)
 	a.registerCategoriesRoutes(apiv2)
 	a.registerSharingRoutes(apiv2)
+	a.registerBoardWebhookRoutes(apiv2)
 	a.registerTeamsRoutes(apiv2)
 	a.registerAchivesRoutes(apiv2)
 	a.registerSubscriptionsRoutes(apiv2)

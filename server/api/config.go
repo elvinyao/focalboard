@@ -31,6 +31,7 @@ func (a *API) getClientConfig(w http.ResponseWriter, r *http.Request) {
 	//       "$ref": "#/definitions/ErrorResponse"
 
 	clientConfig := a.app.GetClientConfig()
+	clientConfig.BoardWebhooks = a.boardWebhooksEnabled()
 	if a.externalLoginAllowed() {
 		clientConfig.OIDCEnabled = a.app.GetConfig().OIDCEnabled
 		clientConfig.LDAPEnabled = a.app.GetConfig().LDAPEnabled

@@ -80,6 +80,10 @@ func (a *App) GetConfig() *config.Configuration {
 	return a.config
 }
 
+func (a *App) Webhooks() *webhook.Client {
+	return a.webhook
+}
+
 func New(config *config.Configuration, wsAdapter ws.Adapter, services Services) *App {
 	app := &App{
 		config:              config,

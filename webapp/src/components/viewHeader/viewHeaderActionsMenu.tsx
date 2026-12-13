@@ -1,6 +1,6 @@
 // Copyright (c) 2015-present Mattermost, Inc. All Rights Reserved.
 // See LICENSE.txt for license information.
-import React from 'react'
+import React, {useState} from 'react'
 import {useIntl, IntlShape} from 'react-intl'
 
 import {CsvExporter} from '../../csvExporter'
@@ -13,6 +13,11 @@ import OptionsIcon from '../../widgets/icons/options'
 import Menu from '../../widgets/menu'
 import MenuWrapper from '../../widgets/menuWrapper'
 import {Utils} from '../../utils'
+import {Permission} from '../../constants'
+import {useAppSelector} from '../../store/hooks'
+import BoardPermissionGate from '../permissions/boardPermissionGate'
+import BoardWebhooks from '../boardWebhooks'
+import RootPortal from '../rootPortal'
 
 import ModalWrapper from '../modalWrapper'
 import {sendFlashMessage} from '../flashMessages'
@@ -97,6 +102,9 @@ function onExportCsvTrigger(board: Board, activeView: BoardView, cards: Card[], 
 const ViewHeaderActionsMenu = (props: Props) => {
     const {board, activeView, cards} = props
     const intl = useIntl()
+    const enabled = useAppSelector((state) => state.clientConfig?.value.boardWebhooks)
+    const [settingsFor, setSettingsFor] = useState('')
+    const webhooksTitle = intl.formatMessage({id: 'Webhooks.title', defaultMessage: 'Webhooks'})
 
     return (
         <ModalWrapper>
@@ -113,6 +121,15 @@ const ViewHeaderActionsMenu = (props: Props) => {
                         name={intl.formatMessage({id: 'ViewHeader.export-board-archive', defaultMessage: 'Export board archive'})}
                         onClick={() => Archiver.exportBoardArchive(board)}
                     />
+                    {enabled ? (
+                        <BoardPermissionGate permissions={[Permission.ManageBoardRoles]}>
+                            <Menu.Text
+                                id='boardWebhooks'
+                                name={webhooksTitle}
+                                onClick={() => setSettingsFor(board.id)}
+                            />
+                        </BoardPermissionGate>
+                    ) : []}
                     {/*
                     <Menu.Separator/>
 
@@ -139,6 +156,15 @@ const ViewHeaderActionsMenu = (props: Props) => {
                     */}
                 </Menu>
             </MenuWrapper>
+            {enabled && settingsFor === board.id &&
+                <BoardPermissionGate permissions={[Permission.ManageBoardRoles]}>
+                    <RootPortal>
+                        <BoardWebhooks
+                            board={board}
+                            onClose={() => setSettingsFor('')}
+                        />
+                    </RootPortal>
+                </BoardPermissionGate>}
         </ModalWrapper>
     )
 }

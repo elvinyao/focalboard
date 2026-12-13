@@ -47,6 +47,9 @@ func (a *App) DuplicateBlock(boardID string, blockID string, userID string, asTe
 		return nil, err
 	}
 
+	for _, block := range blocks {
+		a.webhook.NotifyBoard(block, "created", userID)
+	}
 	a.blockChangeNotifier.Enqueue(func() error {
 		for _, block := range blocks {
 			a.wsAdapter.BroadcastBlockChange(board.TeamID, block)
@@ -82,6 +85,7 @@ func (a *App) PatchBlockAndNotify(blockID string, blockPatch *model.BlockPatch, 
 	if err != nil {
 		return nil, err
 	}
+	a.webhook.NotifyBoard(block, "updated", modifiedByID)
 	a.blockChangeNotifier.Enqueue(func() error {
 		// broadcast on websocket
 		a.wsAdapter.BroadcastBlockChange(board.TeamID, block)
@@ -120,6 +124,7 @@ func (a *App) PatchBlocksAndNotify(teamID string, blockPatches *model.BlockPatch
 				return err
 			}
 			a.wsAdapter.BroadcastBlockChange(teamID, newBlock)
+			a.webhook.NotifyBoard(newBlock, "updated", modifiedByID)
 			a.webhook.NotifyUpdate(newBlock)
 			if !disableNotify {
 				a.notifyBlockChanged(notify.Update, newBlock, oldBlocks[i], modifiedByID)
@@ -140,7 +145,7 @@ func (a *App) InsertBlockAndNotify(block *model.Block, modifiedByID string, disa
 		return bErr
 	}
 
-	err := a.store.InsertBlock(block, modifiedByID)
+	err := a.upsertBlock(block, modifiedByID)
 	if err == nil {
 		a.blockChangeNotifier.Enqueue(func() error {
 			a.wsAdapter.BroadcastBlockChange(board.TeamID, block)
@@ -154,6 +159,22 @@ func (a *App) InsertBlockAndNotify(block *model.Block, modifiedByID string, disa
 	}
 
 	return err
+}
+
+func (a *App) upsertBlock(block *model.Block, actor string) error {
+	if !a.webhook.Enabled() || (block.Type != model.TypeCard && block.Type != model.TypeComment) {
+		return a.store.InsertBlock(block, actor)
+	}
+	old, lookupErr := a.store.GetBlock(block.ID)
+	if err := a.store.InsertBlock(block, actor); err != nil {
+		return err
+	}
+	if model.IsErrNotFound(lookupErr) {
+		a.webhook.NotifyBoard(block, "created", actor)
+	} else if old != nil && old.BoardID == block.BoardID {
+		a.webhook.NotifyBoard(block, "updated", actor)
+	}
+	return nil
 }
 
 func (a *App) InsertBlocks(blocks []*model.Block, modifiedByID string) ([]*model.Block, error) {
@@ -180,7 +201,7 @@ func (a *App) InsertBlocksAndNotify(blocks []*model.Block, modifiedByID string, 
 
 	needsNotify := make([]*model.Block, 0, len(blocks))
 	for i := range blocks {
-		err := a.store.InsertBlock(blocks[i], modifiedByID)
+		err := a.upsertBlock(blocks[i], modifiedByID)
 		if err != nil {
 			return nil, err
 		}
@@ -233,6 +254,7 @@ func (a *App) DeleteBlockAndNotify(blockID string, modifiedBy string, disableNot
 		return err
 	}
 
+	a.webhook.NotifyBoard(block, "deleted", modifiedBy)
 	a.blockChangeNotifier.Enqueue(func() error {
 		a.wsAdapter.BroadcastBlockDelete(board.TeamID, blockID, block.BoardID)
 		a.metrics.IncrementBlocksDeleted(1)
@@ -286,6 +308,7 @@ func (a *App) UndeleteBlock(blockID string, modifiedBy string) (*model.Block, er
 		return nil, err
 	}
 
+	a.webhook.NotifyBoard(block, "created", modifiedBy)
 	a.blockChangeNotifier.Enqueue(func() error {
 		a.wsAdapter.BroadcastBlockChange(board.TeamID, block)
 		a.metrics.IncrementBlocksInserted(1)

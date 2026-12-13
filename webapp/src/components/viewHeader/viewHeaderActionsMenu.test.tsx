@@ -44,6 +44,30 @@ describe('components/viewHeader/viewHeaderActionsMenu', () => {
         jest.clearAllMocks()
     })
 
+    test.each([true, false])('webhooks require board admin: %s', (schemeAdmin) => {
+        const enabledStore = mockStateStore([], {
+            ...state,
+            clientConfig: {value: {boardWebhooks: true}},
+            teams: {current: {id: 'team'}},
+            boards: {
+                current: board.id,
+                boards: {[board.id]: board},
+                myBoardMemberships: {[board.id]: {schemeAdmin, schemeEditor: true}},
+            },
+        })
+        render(wrapIntl(
+            <ReduxProvider store={enabledStore}>
+                <ViewHeaderActionsMenu
+                    board={board}
+                    activeView={activeView}
+                    cards={[card]}
+                />
+            </ReduxProvider>,
+        ))
+        userEvent.click(screen.getByRole('button', {name: 'View header menu'}))
+        expect(Boolean(screen.queryByRole('button', {name: 'Webhooks'}))).toBe(schemeAdmin)
+    })
+
     test('return menu', () => {
         const {container} = render(
             wrapIntl(
