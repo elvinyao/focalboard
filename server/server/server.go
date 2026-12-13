@@ -104,6 +104,9 @@ func New(params Params) (*Server, error) {
 	}
 
 	webhookClient := webhook.NewClient(params.Cfg, params.Logger)
+	if db, ok := params.DBStore.(webhook.Store); ok && params.SingleUserToken == "" && params.Cfg.AuthMode == "native" {
+		webhookClient.Start(db)
+	}
 
 	// Init metrics
 	instanceInfo := metrics.InstanceInfo{

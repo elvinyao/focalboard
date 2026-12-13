@@ -27,8 +27,9 @@ type Store interface {
 	DeleteBlock(blockID string, modifiedBy string) error
 	// @withTransaction
 	InsertBlocks(blocks []*model.Block, userID string) error
+	// UndeleteBlock returns true only when the block was restored.
 	// @withTransaction
-	UndeleteBlock(blockID string, modifiedBy string) error
+	UndeleteBlock(blockID string, modifiedBy string) (bool, error)
 	// @withTransaction
 	UndeleteBoard(boardID string, modifiedBy string) error
 	GetBlockCountsByType() (map[string]int64, error)

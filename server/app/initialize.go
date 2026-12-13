@@ -16,6 +16,7 @@ func (a *App) initialize(skipTemplateInit bool) {
 }
 
 func (a *App) Shutdown() {
+	defer a.webhook.Shutdown()
 	if a.blockChangeNotifier != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), blockChangeNotifierShutdownTimeout)
 		defer cancel()

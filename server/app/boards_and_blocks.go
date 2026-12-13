@@ -34,6 +34,7 @@ func (a *App) CreateBoardsAndBlocks(bab *model.BoardsAndBlocks, userID string, a
 		b := block
 		a.wsAdapter.BroadcastBlockChange(teamID, b)
 		a.metrics.IncrementBlocksInserted(1)
+		a.webhook.NotifyBoard(b, "created", userID)
 		a.webhook.NotifyUpdate(b)
 		a.notifyBlockChanged(notify.Add, b, nil, userID)
 	}
@@ -71,6 +72,9 @@ func (a *App) PatchBoardsAndBlocks(pbab *model.PatchBoardsAndBlocks, userID stri
 		return nil, err
 	}
 
+	for _, block := range bab.Blocks {
+		a.webhook.NotifyBoard(block, "updated", userID)
+	}
 	a.blockChangeNotifier.Enqueue(func() error {
 		teamID := bab.Boards[0].TeamID
 

@@ -10,6 +10,8 @@ import (
 	mmModel "github.com/mattermost/mattermost/server/public/model"
 
 	"github.com/mattermost/focalboard/server/model"
+	"github.com/mattermost/focalboard/server/services/config"
+	"github.com/mattermost/focalboard/server/services/webhook"
 )
 
 type blockError struct {
@@ -147,6 +149,51 @@ func TestDeleteBlock(t *testing.T) {
 	})
 }
 
+type snapshotStore struct {
+	webhook.Store
+	onSnapshot func()
+}
+
+func (s snapshotStore) BoardWebhooks(string) ([]model.BoardWebhook, error) {
+	s.onSnapshot()
+	return nil, nil
+}
+
+func TestBoardWebhookBlockSnapshots(t *testing.T) {
+	th, tearDown := SetupTestHelper(t)
+	defer tearDown()
+	board := &model.Board{ID: testBoardID}
+	card := &model.Block{ID: "card", BoardID: board.ID, Type: model.TypeCard}
+	comment := &model.Block{ID: "comment", BoardID: board.ID, ParentID: card.ID, Type: model.TypeComment}
+	cardSaved := false
+	snapshots := 0
+	hooks := webhook.NewClient(&config.Configuration{AuthMode: "native", BoardWebhookHosts: "hooks.example.org"}, th.logger)
+	hooks.Start(snapshotStore{onSnapshot: func() {
+		require.True(t, cardSaved, "the parent must be available when the comment is queued")
+		snapshots++
+	}})
+	defer hooks.Shutdown()
+	th.App.webhook = hooks
+
+	th.Store.EXPECT().GetBoard(board.ID).Return(board, nil)
+	th.Store.EXPECT().GetMembersForBoard(board.ID).Return([]*model.BoardMember{}, nil).Times(2)
+	th.Store.EXPECT().GetBlock(comment.ID).Return(nil, model.NewErrNotFound("comment"))
+	th.Store.EXPECT().InsertBlock(comment, "actor").Return(nil)
+	th.Store.EXPECT().GetBlock(card.ID).Return(nil, model.NewErrNotFound("card"))
+	th.Store.EXPECT().InsertBlock(card, "actor").Do(func(*model.Block, string) { cardSaved = true }).Return(nil)
+	_, err := th.App.InsertBlocksAndNotify([]*model.Block{comment, card}, "actor", true)
+	require.NoError(t, err)
+	require.Equal(t, 2, snapshots)
+
+	th.Store.EXPECT().GetBlockHistory(card.ID, gomock.Any()).Return([]*model.Block{card}, nil)
+	th.Store.EXPECT().UndeleteBlock(card.ID, "actor").Return(false, nil)
+	th.Store.EXPECT().GetBlock(card.ID).Return(card, nil)
+	got, err := th.App.UndeleteBlock(card.ID, "actor")
+	require.NoError(t, err)
+	require.Equal(t, card, got)
+	require.Equal(t, 2, snapshots, "a no-op restore must not queue another event")
+}
+
 func TestUndeleteBlock(t *testing.T) {
 	th, tearDown := SetupTestHelper(t)
 	defer tearDown()
@@ -162,7 +209,7 @@ func TestUndeleteBlock(t *testing.T) {
 			gomock.Eq("block-id"),
 			gomock.Eq(model.QueryBlockHistoryOptions{Limit: 1, Descending: true}),
 		).Return([]*model.Block{block}, nil)
-		th.Store.EXPECT().UndeleteBlock(gomock.Eq("block-id"), gomock.Eq("user-id-1")).Return(nil)
+		th.Store.EXPECT().UndeleteBlock(gomock.Eq("block-id"), gomock.Eq("user-id-1")).Return(true, nil)
 		th.Store.EXPECT().GetBlock(gomock.Eq("block-id")).Return(block, nil)
 		th.Store.EXPECT().GetBoard(boardID).Return(board, nil)
 		th.Store.EXPECT().GetMembersForBoard(boardID).Return([]*model.BoardMember{}, nil)
@@ -178,7 +225,7 @@ func TestUndeleteBlock(t *testing.T) {
 			gomock.Eq("block-id"),
 			gomock.Eq(model.QueryBlockHistoryOptions{Limit: 1, Descending: true}),
 		).Return([]*model.Block{block}, nil)
-		th.Store.EXPECT().UndeleteBlock(gomock.Eq("block-id"), gomock.Eq("user-id-1")).Return(blockError{"error"})
+		th.Store.EXPECT().UndeleteBlock(gomock.Eq("block-id"), gomock.Eq("user-id-1")).Return(false, blockError{"error"})
 		_, err := th.App.UndeleteBlock("block-id", "user-id-1")
 		require.Error(t, err, "error")
 	})

@@ -20,6 +20,18 @@ import {TopBoardResponse} from './insights'
 import {BoardSiteStatistics} from './statistics'
 
 export type ExternalLogin = 'oidc-start' | 'oidc' | 'ldap' | 'link'
+export type BoardWebhook = {
+    revision: number
+    id: string
+    name: string
+    host: string
+    format: 'json' | 'chat'
+    events: string[]
+    enabled: boolean
+    signed: boolean
+}
+export type WebhookInput = Omit<BoardWebhook, 'host' | 'signed' | 'id' | 'revision'> & {url: string, secret?: string, revision?: number}
+export class WebhookEditConflict extends Error {}
 type ExternalResult = {url: string, flow: string} | {email: string, flow: string} | {token: string}
 
 //
@@ -549,6 +561,21 @@ class OctoClient {
     }
 
     // Sharing
+    async boardWebhooks(boardID: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', suffix = '', input?: WebhookInput): Promise<BoardWebhook[]> {
+        const response = await fetch(`${this.getBaseURL()}/api/v2/boards/${boardID}/webhooks${suffix}`, {
+            method,
+            headers: this.headers(),
+            body: JSON.stringify(input),
+        })
+        if (method === 'PUT' && (response.status === 409 || response.status === 404)) {
+            throw new WebhookEditConflict()
+        }
+        if (!response.ok) {
+            throw new Error('Webhook request failed')
+        }
+        return method === 'GET' ? response.json() : []
+    }
+
     async getSharing(boardID: string): Promise<ISharing | undefined> {
         const path = `/api/v2/boards/${boardID}/sharing`
         const response = await fetch(this.getBaseURL() + path, {headers: this.headers()})
