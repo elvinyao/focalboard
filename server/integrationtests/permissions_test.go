@@ -296,7 +296,8 @@ func runTestCases(t *testing.T, ttCases []TestCase, testData TestData, clients C
 				defer response.Body.Close()
 			case methodPost:
 				if strings.HasSuffix(url, "/archive/import") {
-					response, err = reqClient.DoAPIPostMultipart(url, api.UploadFormFileKey, "archive.boardarchive", bytes.NewReader(minimalImportArchiveZip(t)))
+					archive := importArchiveZip(t, `{"version":2}`)
+					response, err = reqClient.DoAPIPostMultipart(url, api.UploadFormFileKey, "archive.boardarchive", bytes.NewReader(archive))
 				} else {
 					response, err = reqClient.DoAPIPost(url, tc.body)
 				}
@@ -3650,7 +3651,7 @@ func TestPermissionsBoardArchiveExport(t *testing.T) {
 func TestPermissionsBoardArchiveImport(t *testing.T) {
 	ttCases := []TestCase{
 		{"/teams/test-team/archive/import", methodPost, "", userAnon, http.StatusUnauthorized, 0},
-		{"/teams/test-team/archive/import", methodPost, "", userNoTeamMember, http.StatusForbidden, 1},
+		{"/teams/test-team/archive/import", methodPost, "", userNoTeamMember, http.StatusForbidden, 0},
 		{"/teams/test-team/archive/import", methodPost, "", userTeamMember, http.StatusOK, 0},
 		{"/teams/test-team/archive/import", methodPost, "", userViewer, http.StatusOK, 0},
 		{"/teams/test-team/archive/import", methodPost, "", userCommenter, http.StatusOK, 0},
@@ -3672,7 +3673,6 @@ func TestPermissionsBoardArchiveImport(t *testing.T) {
 		clients := setupLocalClients(th)
 		testData := setupData(t, th)
 		ttCases[1].expectedStatusCode = http.StatusOK
-		ttCases[1].totalResults = 1
 		runTestCases(t, ttCases, testData, clients)
 	})
 }

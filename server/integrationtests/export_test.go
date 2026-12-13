@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/mattermost/focalboard/server/model"
@@ -11,13 +12,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func minimalImportArchiveZip(t *testing.T) []byte {
+func importArchiveZip(t *testing.T, version string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	w, err := zw.Create("version.json")
 	require.NoError(t, err)
-	_, err = w.Write([]byte(`{"version":2}`))
+	_, err = w.Write([]byte(version))
 	require.NoError(t, err)
 	require.NoError(t, zw.Close())
 	return buf.Bytes()
@@ -38,7 +39,15 @@ func TestImportArchiveAPIErrors(t *testing.T) {
 	config := *th.Server.App().GetConfig()
 	config.MaxFileSize = 1
 	th.Server.App().SetConfig(&config)
-	resp := th.Client.ImportArchive(model.GlobalTeamID, bytes.NewReader(minimalImportArchiveZip(t)))
+	const version = `{"version":2}`
+	resp := th.Client.ImportArchive(model.GlobalTeamID, bytes.NewReader(importArchiveZip(t, version)))
+	th.CheckRequestEntityTooLarge(resp)
+
+	config.MaxFileSize = 4096
+	archive := importArchiveZip(t, version+strings.Repeat(" ", 4096-len(version)))
+	th.CheckOK(th.Client.ImportArchive(model.GlobalTeamID, bytes.NewReader(archive)))
+	archive = importArchiveZip(t, version+strings.Repeat(" ", 4097-len(version)))
+	resp = th.Client.ImportArchive(model.GlobalTeamID, bytes.NewReader(archive))
 	th.CheckRequestEntityTooLarge(resp)
 }
 
